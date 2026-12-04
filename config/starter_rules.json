@@ -1,0 +1,105 @@
+{
+  "description": "Rules are data. Each rule has a name, the fields it reads, a condition that says when to flag a row, a severity and a message. Six IMS starter rules plus four PaySentry rules.",
+  "rules": [
+    {
+      "id": "R01",
+      "name": "Net pay cannot be negative",
+      "fields": ["net_pay"],
+      "condition": {"type": "compare", "field": "net_pay", "operator": "<", "value": "0"},
+      "severity": "critical",
+      "message": "Net pay is below zero. Check deductions and recoveries before payment.",
+      "active": true,
+      "origin": "IMS starter"
+    },
+    {
+      "id": "R02",
+      "name": "Overtime cannot exceed 80 hours",
+      "fields": ["overtime_hours"],
+      "condition": {"type": "compare", "field": "overtime_hours", "operator": ">", "value": "80"},
+      "severity": "high",
+      "message": "Overtime is above the 80-hour monthly maximum. Verify the recorded hours and approval.",
+      "active": true,
+      "origin": "IMS starter"
+    },
+    {
+      "id": "R03",
+      "name": "Leave balance cannot be below -2",
+      "fields": ["leave_balance"],
+      "condition": {"type": "compare", "field": "leave_balance", "operator": "<", "value": "-2"},
+      "severity": "medium",
+      "message": "Leave balance is below the -2 day limit. Confirm leave taken or apply loss of pay.",
+      "active": true,
+      "origin": "IMS starter"
+    },
+    {
+      "id": "R04",
+      "name": "PF must equal 12% of basic pay",
+      "fields": ["pf_deduction", "basic_pay"],
+      "condition": {"type": "compare", "field": "pf_deduction", "operator": "!=", "value": "basic_pay * 0.12", "tolerance": 1},
+      "severity": "high",
+      "message": "PF deduction does not match 12% of basic pay. Recalculate the PF deduction.",
+      "active": true,
+      "origin": "IMS starter"
+    },
+    {
+      "id": "R05",
+      "name": "Net pay must equal earnings minus deductions",
+      "fields": ["net_pay", "basic_pay", "allowances", "pf_deduction", "tax_deduction", "other_deductions"],
+      "condition": {"type": "compare", "field": "net_pay", "operator": "!=", "value": "basic_pay + allowances - pf_deduction - tax_deduction - other_deductions", "tolerance": 1},
+      "severity": "critical",
+      "message": "Net pay does not add up: basic + allowances - PF - tax - other deductions. Recompute before payment.",
+      "active": true,
+      "origin": "IMS starter"
+    },
+    {
+      "id": "R06",
+      "name": "Tax cannot exceed 30% of gross pay",
+      "fields": ["tax_deduction", "basic_pay", "allowances"],
+      "condition": {"type": "compare", "field": "tax_deduction", "operator": ">", "value": "(basic_pay + allowances) * 0.30"},
+      "severity": "medium",
+      "message": "Tax (TDS) is above 30% of gross pay. Check the tax computation for this month.",
+      "active": true,
+      "origin": "IMS starter"
+    },
+    {
+      "id": "P01",
+      "name": "Employee ID appears only once",
+      "fields": ["employee_id"],
+      "condition": {"type": "duplicate", "field": "employee_id"},
+      "severity": "high",
+      "message": "The same employee ID appears more than once in this run. Remove the duplicate so the employee is not paid twice.",
+      "active": true,
+      "origin": "PaySentry"
+    },
+    {
+      "id": "P02",
+      "name": "Basic pay cannot be negative",
+      "fields": ["basic_pay"],
+      "condition": {"type": "compare", "field": "basic_pay", "operator": "<", "value": "0"},
+      "severity": "critical",
+      "message": "Basic pay is below zero. This is usually a sign error in the source sheet.",
+      "active": true,
+      "origin": "PaySentry"
+    },
+    {
+      "id": "P03",
+      "name": "Hours worked cannot be negative",
+      "fields": ["hours_worked"],
+      "condition": {"type": "compare", "field": "hours_worked", "operator": "<", "value": "0"},
+      "severity": "high",
+      "message": "Hours worked is negative. Check the attendance export.",
+      "active": true,
+      "origin": "PaySentry"
+    },
+    {
+      "id": "P04",
+      "name": "Overtime cannot exceed total hours worked",
+      "fields": ["overtime_hours", "hours_worked"],
+      "condition": {"type": "compare", "field": "overtime_hours", "operator": ">", "value": "hours_worked"},
+      "severity": "high",
+      "message": "Overtime is larger than total hours worked (which already includes overtime). One of the two figures is wrong.",
+      "active": true,
+      "origin": "PaySentry"
+    }
+  ]
+}

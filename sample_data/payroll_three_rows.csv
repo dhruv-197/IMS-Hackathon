@@ -1,0 +1,4 @@
+employee_id,employee_name,department,basic_pay,allowances,hours_worked,overtime_hours,pf_deduction,tax_deduction,other_deductions,leave_balance,net_pay
+PS-014,Rohan Kapoor,Finance,78500,38000,248,72,9420,13780,200,14,93100
+PS-027,Meera Kulkarni,Support,26000,11700,257,81,3120,2570,1000,0,31010
+PS-031,Kabir Thakkar,HR,63500,23000,216,40,7620,1820,0,8,77060

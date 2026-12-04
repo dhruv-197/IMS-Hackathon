@@ -1,0 +1,19 @@
+{
+  "description": "Columns PaySentry understands. Headers are matched case-insensitively; aliases and close spellings are accepted. Only the key column (employee_id) is mandatory: when another column is missing, the rules that need it are skipped. Edit this file to add a column; no code change is needed.",
+  "id_field": "employee_id",
+  "name_field": "employee_name",
+  "fields": [
+    {"name": "employee_id",      "label": "Employee ID",       "type": "text",   "required": true,  "key": true,  "aliases": ["emp id", "emp_id", "employee id", "empid", "id", "employee code", "emp code", "emp no", "employee no", "staff id"]},
+    {"name": "employee_name",    "label": "Employee name",     "type": "text",   "required": true,  "aliases": ["name", "employee", "emp name", "full name"]},
+    {"name": "department",       "label": "Department",        "type": "text",   "required": false, "aliases": ["dept", "team", "division"]},
+    {"name": "basic_pay",        "label": "Basic pay",         "type": "number", "required": true,  "aliases": ["basic", "basic salary", "basic pay (inr)", "basic wage", "base pay", "base salary"]},
+    {"name": "allowances",       "label": "Allowances",        "type": "number", "required": true,  "aliases": ["allowance", "total allowances", "hra + allowances"]},
+    {"name": "hours_worked",     "label": "Hours worked",      "type": "number", "required": true,  "aliases": ["hours", "total hours", "hours worked (incl. ot)"]},
+    {"name": "overtime_hours",   "label": "Overtime hours",    "type": "number", "required": true,  "aliases": ["overtime", "ot", "ot hours", "overtime hrs", "ot hrs", "extra hours"]},
+    {"name": "pf_deduction",     "label": "PF deduction",      "type": "number", "required": true,  "aliases": ["pf", "provident fund", "epf", "pf deduction", "pf amount", "employee pf"]},
+    {"name": "tax_deduction",    "label": "Tax deduction (TDS)", "type": "number", "required": true, "aliases": ["tax", "tds", "income tax"]},
+    {"name": "other_deductions", "label": "Other deductions",  "type": "number", "required": true,  "aliases": ["other deduction", "loan recovery", "misc deductions", "other ded"]},
+    {"name": "leave_balance",    "label": "Leave balance",     "type": "number", "required": true,  "aliases": ["leave", "leaves", "leave bal", "leave days", "leaves left"]},
+    {"name": "net_pay",          "label": "Net pay",           "type": "number", "required": true,  "aliases": ["net", "net salary", "take home", "net pay (inr)", "net amount", "take home pay", "net payable"]}
+  ]
+}

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>History · PaySentry</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='6' fill='%232563eb'/><path d='M12 4l6 2.5v4.5c0 3.9-2.6 7-6 8.5-3.4-1.5-6-4.6-6-8.5V6.5z' fill='none' stroke='white' stroke-width='2'/></svg>">
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script src="/static/js/common.js"></script>
+</head>
+<body>
+<main class="wrap stack">
+  <div class="page-head" style="margin-bottom:0">
+    <div>
+      <h1>History</h1>
+      <p>Every check is saved with the rules it used. Tick two checks to see what changed between them.</p>
+    </div>
+    <div class="row"><button class="btn btn-primary" id="cmpBtn" disabled>Compare the two ticked</button>
+      <button class="btn btn-danger btn-sm" id="clearBtn">Clear history</button></div>
+  </div>
+
+  <div class="card hidden" id="cmp"></div>
+
+  <div class="card">
+    <div class="table-wrap"><table class="t" id="runs"></table></div>
+  </div>
+</main>
+<script>
+PS.shell("history");
+const { esc, api, toast, sev, n } = PS;
+const $ = id => document.getElementById(id);
+let sel = [];
+
+async function load() {
+  const runs = await api("/api/runs");
+  const how = { upload: "Upload", rerun: "Re-run with new rules", sample: "Sample", recheck: "Checked again after corrections" };
+  $("runs").innerHTML = `<thead><tr><th></th><th>Check</th><th>When</th><th>File</th><th>Rules</th><th>Employees</th><th>Need review</th><th>Most common problem</th><th></th></tr></thead>
+    <tbody>${runs.map(r => `<tr class="${sel.includes(r.id) ? "sel" : ""}">
+      <td><input type="checkbox" data-id="${r.id}" ${sel.includes(r.id) ? "checked" : ""} style="accent-color:var(--primary)"></td>
+      <td class="num"><b>#${r.id}</b></td><td class="small">${esc(r.created_at)}</td><td>${esc(r.file_name)}${r.trigger === "recheck" ? ' <span class="tag ims">Checked again</span>' : ""}</td>
+      <td class="mono" title="${how[r.trigger] || r.trigger}">v${r.rule_version}</td>
+      <td class="num">${n(r.total)}</td><td class="num" style="color:var(--crit);font-weight:700">${r.flagged}</td>
+      <td class="small">${r.most_common ? esc(r.most_common.rule_name) : "—"}</td>
+      <td><a class="btn btn-ghost btn-sm" href="/report?run=${r.id}">Open</a></td></tr>`).join("") ||
+      '<tr><td colspan="9" class="muted" style="text-align:center;padding:40px">No runs yet. <a href="/upload">Upload a file</a>.</td></tr>'}</tbody>`;
+  $("runs").querySelectorAll("[data-id]").forEach(c => c.onchange = () => {
+    const id = Number(c.dataset.id);
+    sel = c.checked ? [...sel.filter(x => x !== id), id].slice(-2) : sel.filter(x => x !== id);
+    load();
+  });
+  $("cmpBtn").disabled = sel.length !== 2;
+}
+
+async function compare(a, b) {
+  const d = await api(`/api/runs/${a}/compare/${b}`);
+  const f = d.from_summary, t = d.to_summary;
+  const delta = (x, y, upBad = true) => { const v = y - x; if (!v) return '<span class="faint">±0</span>'; return `<span class="${(v > 0) === upBad ? "delta-up" : "delta-down"}">${v > 0 ? "+" : ""}${v}</span>`; };
+  const list = (arr, empty) => arr.length ? `<table class="t"><thead><tr><th>Row</th><th>Employee</th><th>Rule</th><th>Actual</th><th>Expected</th><th>Severity</th></tr></thead><tbody>
+    ${arr.map(x => `<tr><td class="num">${x.row_number}</td><td class="emp"><b>${esc(x.employee_id || "")}</b><span>${esc(x.employee_name || "")}</span></td><td>${esc(x.rule_name)}</td>
+      <td class="actual">${esc(x.actual)}</td><td class="expected">${esc(x.expected)}</td><td>${sev(x.severity)}</td></tr>`).join("")}</tbody></table>` : `<div class="muted card-b">${empty}</div>`;
+  $("cmp").classList.remove("hidden");
+  $("cmp").innerHTML = `
+    <div class="card-h"><h3>Run #${d.from_run} → run #${d.to_run}</h3><span class="small muted">${d.same_file ? "Same file" : d.same_name ? "Corrected version of the same file" : "Different files"}</span></div>
+    <div class="card-b">
+      <table class="t cmp-table"><thead><tr><th>Run</th><th>Total</th><th>Clean</th><th>Employees flagged</th><th>Total flags</th></tr></thead><tbody>
+        <tr><td><b>#${d.from_run}</b> (before)</td><td>${f.total}</td><td>${f.clean}</td><td>${f.flagged} of ${f.total}</td><td>${f.flag_count}</td></tr>
+        <tr><td><b>#${d.to_run}</b> (after)</td><td>${t.total}</td><td>${t.clean} ${delta(f.clean, t.clean, false)}</td><td>${t.flagged} of ${t.total} ${delta(f.flagged, t.flagged)}</td><td>${t.flag_count} ${delta(f.flag_count, t.flag_count)}</td></tr>
+      </tbody></table>
+      <h3 style="margin:20px 0 8px">Rule changes</h3>
+      ${d.rule_changes.length ? `<ul class="msgs">${d.rule_changes.map(c => `<li class="info"><span class="k">${esc(c.rule_id)}</span><span>${esc(c.change)}</span></li>`).join("")}</ul>` : '<div class="muted">The same rules were used.</div>'}
+      <p style="margin:16px 0 0"><b>${d.rows_joined}</b> employee${d.rows_joined === 1 ? "" : "s"} joined the review queue and <b>${d.rows_left}</b> left it.</p>
+    </div>
+    <div class="grid g2" style="padding:0 20px 20px">
+      <div class="card"><div class="card-h"><h3>New flags <span class="delta-up">+${d.added}</span></h3></div><div class="table-wrap scroll-y" style="max-height:360px">${list(d.added_flags, "No new flags.")}</div></div>
+      <div class="card"><div class="card-h"><h3>Cleared flags <span class="delta-down">−${d.cleared}</span></h3></div><div class="table-wrap scroll-y" style="max-height:360px">${list(d.cleared_flags, "No flags cleared.")}</div></div>
+    </div>`;
+  $("cmp").scrollIntoView({ behavior: "smooth" });
+}
+
+$("cmpBtn").onclick = () => compare(sel[0], sel[1]);
+$("clearBtn").onclick = async () => {
+  if (!confirm("Delete all runs and their review notes? Rules and uploaded files are kept.")) return;
+  await api("/api/runs", { method: "DELETE" }); localStorage.removeItem("paysentry.run"); sel = []; $("cmp").classList.add("hidden"); load(); toast("History cleared.");
+};
+(async () => {
+  const q = new URLSearchParams(location.search);
+  const a = Number(q.get("a")), b = Number(q.get("b"));
+  if (a && b) { sel = [b, a]; compare(a, b); }
+  load();
+})();
+</script>
+</body>
+</html>

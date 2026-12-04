@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard · PaySentry</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='6' fill='%232563eb'/><path d='M12 4l6 2.5v4.5c0 3.9-2.6 7-6 8.5-3.4-1.5-6-4.6-6-8.5V6.5z' fill='none' stroke='white' stroke-width='2'/></svg>">
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script src="/static/js/common.js"></script>
+</head>
+<body>
+<main class="wrap">
+  <!-- first visit: nothing checked yet -->
+  <section class="card empty hidden" id="welcome">
+    <div class="ei" id="wIco"></div>
+    <h2>Check this month's payroll before payday</h2>
+    <p>Upload the payroll sheet. PaySentry checks every row against your rules and shows only the employees that need a decision.</p>
+    <div class="row" style="justify-content:center">
+      <a class="btn btn-primary" href="/upload" id="wUpload"></a>
+      <button class="btn btn-ghost" id="wSample">Try the sample file</button>
+    </div>
+    <div class="steps" style="max-width:640px;margin:34px auto 0;text-align:left">
+      <div><i>1</i>Upload a CSV or Excel file</div>
+      <div><i>2</i>Rules check every row</div>
+      <div><i>3</i>Review flagged people</div>
+      <div><i>4</i>Export to Excel</div>
+    </div>
+  </section>
+
+  <div id="dash" class="hidden">
+    <div class="page-head">
+      <div>
+        <h1>Dashboard</h1>
+        <p id="meta"></p>
+      </div>
+      <div class="row">
+        <button class="btn btn-ghost" id="checkBtn"></button>
+        <a class="btn btn-primary" id="openBtn"></a>
+      </div>
+    </div>
+
+    <div id="ready" class="ready" style="margin-bottom:18px"></div>
+
+    <div class="stats" id="stats"></div>
+
+    <div class="grid dash-grid" style="grid-template-columns:1.45fr 1fr;margin-top:18px">
+      <div class="card">
+        <div class="card-h"><h3>Problems found, by rule</h3><span class="small faint">Click one to see who</span></div>
+        <div class="card-b"><div class="bars" id="byRule"></div></div>
+      </div>
+      <div class="card">
+        <div class="card-h"><h3>How serious are the problems</h3><span class="small faint" id="sevTotal"></span></div>
+        <div class="card-b"><div class="donut-wrap" id="donut"></div></div>
+      </div>
+    </div>
+
+    <div class="grid dash-grid" style="grid-template-columns:1.45fr 1fr;margin-top:18px">
+      <div class="card">
+        <div class="card-h"><h3>Needs attention first</h3><a class="small" id="allLink">See all →</a></div>
+        <ul class="attn" id="attn"></ul>
+      </div>
+      <div class="stack" style="margin:0">
+        <div class="card brief">
+          <div class="card-h"><h3>AI briefing</h3><button class="btn btn-soft btn-sm" id="briefBtn"></button></div>
+          <div class="card-b"><p id="brief" class="muted">A short summary of this check, written for the payroll team.</p>
+            <div class="src" id="briefSrc" style="margin-top:8px"></div></div>
+        </div>
+        <div class="card hidden" id="accCard">
+          <div class="card-h"><h3>Accuracy on the sample</h3><span class="small faint">answer key</span></div>
+          <div class="card-b" id="acc"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+PS.shell("dashboard");
+const { esc, api, toast, ICON, n, SEV_RANK, SEV_COLOR } = PS;
+const $ = id => document.getElementById(id);
+
+$("wIco").innerHTML = ICON.shield.replace('stroke="#fff"', 'stroke="currentColor"');
+$("wUpload").innerHTML = `${ICON.upload}Upload a payroll file`;
+$("wSample").onclick = async () => {
+  PS.busy($("wSample"), true, "Checking…");
+  try { const r = await api("/api/sample", { method: "POST", body: { name: "payroll_sample_300.csv" } }); PS.setRun(r.run_id); location.reload(); }
+  catch (e) { toast(e.message, { error: true }); PS.busy($("wSample"), false); }
+};
+
+function donut(s) {
+  const sevs = ["critical", "high", "medium", "advisory"];
+  const tot = s.flag_count;
+  const R = 52, C = 2 * Math.PI * R;
+  let off = 0;
+  const arcs = tot ? sevs.map(k => {
+    const v = s.by_severity[k] || 0;
+    if (!v) return "";
+    const len = C * v / tot;
+    const a = `<circle cx="70" cy="70" r="${R}" fill="none" stroke="${SEV_COLOR[k]}" stroke-width="18" stroke-dasharray="${len.toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}"><title>${k}: ${v}</title></circle>`;
+    off += len;
+    return a;
+  }).join("") : "";
+  return `<div class="donut"><svg viewBox="0 0 140 140"><circle cx="70" cy="70" r="${R}" fill="none" stroke="var(--line-2)" stroke-width="18"/>${arcs}</svg>
+      <div class="mid"><div><b>${tot}</b><span>problems</span></div></div></div>
+    <div class="donut-legend">${sevs.map(k => `<a href="/report?sev=${k}"><i style="background:${SEV_COLOR[k]}"></i>${k[0].toUpperCase() + k.slice(1)}<b>${s.by_severity[k] || 0}</b></a>`).join("")}</div>`;
+}
+
+(async () => {
+  const id = await PS.resolveRun();
+  if (!id) { $("welcome").classList.remove("hidden"); return; }
+  const r = await api(`/api/runs/${id}`);
+  const s = r.summary;
+  $("dash").classList.remove("hidden");
+  $("meta").innerHTML = `Latest check: <b>${esc(r.file_name)}</b> · ${esc(r.created_at)}`;
+  $("checkBtn").innerHTML = `${ICON.redo}Check again`;
+  $("checkBtn").title = "Fixed the file? Read it again from the same place and compare. No re-upload needed.";
+  $("checkBtn").onclick = () => PS.checkAgain(r, $("checkBtn"));
+  $("openBtn").innerHTML = `${ICON.report}Open full report`;
+  $("openBtn").href = `/report?run=${r.id}`;
+  $("allLink").href = `/report?run=${r.id}`;
+  $("briefBtn").innerHTML = `${ICON.spark}Write`;
+
+  // ready-to-pay verdict
+  const block = (s.by_severity.critical || 0) + (s.by_severity.high || 0);
+  const blockRows = new Set(r.flags.filter(f => f.severity === "critical" || f.severity === "high").map(f => f.row_index)).size;
+  $("ready").className = "ready " + (block ? "no" : "yes");
+  $("ready").innerHTML = block
+    ? `<div class="ri">${ICON.alert}</div><div style="flex:1"><b>Not ready to pay yet</b><span>${block} serious problem${block > 1 ? "s" : ""} (critical or high) in ${blockRows} employee${blockRows > 1 ? "s" : ""}. Fix these before payday.</span></div>
+       <a class="btn btn-primary" href="/report?run=${r.id}&sev=critical">Review now</a>`
+    : `<div class="ri">${ICON.check}</div><div style="flex:1"><b>Ready to pay</b><span>${s.flag_count ? `No serious problems. ${s.flag_count} minor flag${s.flag_count > 1 ? "s" : ""} to glance at.` : "Every row passed every active rule."}</span></div>`;
+
+  // KPIs
+  const mc = s.most_common;
+  $("stats").innerHTML = `
+    <div class="stat total"><div class="ic">${ICON.users}</div><div><div class="k">Employees checked</div><div class="v">${n(s.total)}</div><div class="s">${s.active_rules} rules applied</div></div></div>
+    <div class="stat clean"><div class="ic">${ICON.check}</div><div><div class="k">Clean</div><div class="v">${n(s.clean)}</div><div class="s">${s.total ? Math.round(100 * s.clean / s.total) : 0}% ready to pay</div></div></div>
+    <div class="stat flagged"><div class="ic">${ICON.flag}</div><div><div class="k">Employees to review</div><div class="v">${n(s.flagged)}</div><div class="s">${s.flag_count} problem${s.flag_count === 1 ? "" : "s"} in total${s.flag_count > s.flagged ? " (some people have more than one)" : ""}</div></div></div>
+    <div class="stat common"><div class="ic">${ICON.alert}</div><div><div class="k">Most common problem</div><div class="v">${mc ? esc(mc.rule_name) : "None"}</div><div class="s">${mc ? `${mc.flags} time${mc.flags > 1 ? "s" : ""}` : "no flags"}</div></div></div>`;
+
+  // by rule
+  const max = Math.max(1, ...s.by_rule.map(x => x.flags));
+  $("byRule").innerHTML = s.by_rule.length ? s.by_rule.map(x => `
+    <a class="bar" href="/report?run=${r.id}&rule=${encodeURIComponent(x.rule_id)}" style="color:inherit;text-decoration:none" title="${esc(x.rule_name)}: ${x.flags} flags on ${x.rows} rows">
+      <div class="name">${esc(x.rule_name)}</div>
+      <div class="track"><div class="fill ${x.severity}" style="width:${(100 * x.flags / max).toFixed(1)}%"></div></div>
+      <div class="n">${x.flags}</div></a>`).join("") : '<div class="muted">No rule flagged anything in this file.</div>';
+  if ((s.skipped_rules || []).length) $("byRule").insertAdjacentHTML("beforeend",
+    `<div class="small muted" style="margin-top:10px">${s.skipped_rules.length} rule${s.skipped_rules.length > 1 ? "s" : ""} skipped because the file has no ${[...new Set(s.skipped_rules.flatMap(x => x.missing))].map(m => esc(r.labels[m] || m)).join(", ")} column.</div>`);
+
+  $("sevTotal").textContent = `${s.flag_count} problems`;
+  $("donut").innerHTML = donut(s);
+  $("donut").querySelectorAll("a").forEach(a => a.href += `&run=${r.id}`);
+
+  // attention list: employees ordered by worst severity, then number of flags
+  const people = new Map();
+  r.flags.forEach(f => { if (!people.has(f.row_index)) people.set(f.row_index, []); people.get(f.row_index).push(f); });
+  const list = [...people.values()].map(g => ({ g, top: Math.max(...g.map(f => SEV_RANK[f.severity])) }))
+    .sort((a, b) => b.top - a.top || b.g.length - a.g.length || a.g[0].row_number - b.g[0].row_number).slice(0, 6);
+  const sevName = { 4: "critical", 3: "high", 2: "medium", 1: "advisory" };
+  $("attn").innerHTML = list.map(({ g, top }) => {
+    const f = g.sort((a, b) => SEV_RANK[b.severity] - SEV_RANK[a.severity])[0];
+    const initials = (f.employee_name || f.employee_id || "?").split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase();
+    return `<li><a href="/report?run=${r.id}&row=${f.row_index}">
+      <span class="av ${sevName[top]}">${esc(initials)}</span>
+      <span class="who"><b>${esc(f.employee_name || "")} <span class="faint" style="display:inline;font-weight:500">${esc(f.employee_id || "")}</span></b>
+        <span>${esc(f.rule_name)}${g.length > 1 ? ` + ${g.length - 1} more` : ""}</span></span>
+      ${PS.sev(sevName[top])}</a></li>`;
+  }).join("") || '<li class="card-b muted">Nobody needs attention. Every row is clean.</li>';
+
+  // accuracy (sample only)
+  const a = r.accuracy;
+  if (a) {
+    const p = a.planted ? Math.round(100 * a.caught / a.planted) : 100;
+    $("accCard").classList.remove("hidden");
+    $("acc").innerHTML = `<div class="acc"><div class="ring" style="--p:${p}"><span>${p}%</span></div>
+      <div><b>${a.caught} of ${a.planted}</b> planted problems caught<br>
+      <span class="${a.clean_rows_flagged ? "delta-up" : "delta-down"}">${a.clean_rows_flagged}</span> of ${a.clean_rows} clean rows wrongly flagged</div></div>`;
+  }
+
+  $("briefBtn").onclick = async () => {
+    PS.busy($("briefBtn"), true, "Writing…");
+    try {
+      const out = await api("/api/ai/summary", { method: "POST", body: { run_id: r.id } });
+      $("brief").textContent = out.text; $("brief").className = ""; $("briefSrc").textContent = out.source;
+    } catch (e) { toast(e.message, { error: true }); }
+    PS.busy($("briefBtn"), false);
+  };
+})();
+</script>
+</body>
+</html>

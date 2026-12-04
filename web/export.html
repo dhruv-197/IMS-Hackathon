@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Export · PaySentry</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='6' fill='%232563eb'/><path d='M12 4l6 2.5v4.5c0 3.9-2.6 7-6 8.5-3.4-1.5-6-4.6-6-8.5V6.5z' fill='none' stroke='white' stroke-width='2'/></svg>">
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script src="/static/js/common.js"></script>
+</head>
+<body>
+<main class="wrap stack">
+  <div class="page-head" style="margin-bottom:0">
+    <div>
+      <h1>Export to Excel</h1>
+      <p>Download the flagged employees with the reason, the value in the file and what it should be. Review columns are included for the payroll team.</p>
+    </div>
+  </div>
+
+  <div class="empty card hidden" id="empty">
+    <h2>Nothing to export yet</h2><p>Upload a payroll file or run the sample first.</p>
+    <a class="btn btn-primary" href="/upload">Go to Upload</a>
+  </div>
+
+  <div class="grid dash-grid" style="grid-template-columns: 360px 1fr" id="ui">
+    <div class="card">
+      <div class="card-h"><h3>What to include</h3></div>
+      <div class="card-b">
+        <div class="field"><label class="lbl" for="runSel">Which check</label><select class="input" id="runSel"></select></div>
+        <div class="field"><label class="lbl">Severity</label><div class="checks" id="sevChecks"></div></div>
+        <details class="plain field"><summary>More options</summary>
+          <div style="margin-top:12px">
+          <div class="field"><label class="lbl">Review status</label><div class="checks" id="statusChecks"></div></div>
+          <div class="field"><label class="lbl">Rules</label><div class="checks" id="ruleChecks"></div>
+            <div class="help"><a href="#" id="allRules">Select all</a> · <a href="#" id="noRules">None</a></div></div>
+          <div class="field"><label class="lbl">Sheets in the workbook</label><div class="checks" id="sheetChecks"></div></div>
+          </div></details>
+        <button class="btn btn-primary" id="dlBtn" style="width:100%;margin-top:6px"></button>
+        <div class="help" id="dlNote" style="text-align:center"></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-h"><h3>Preview</h3><span class="small muted" id="pvCount"></span></div>
+      <div class="table-wrap scroll-y"><table class="t" id="pv"></table></div>
+    </div>
+  </div>
+</main>
+<script>
+PS.shell("export");
+const { esc, api, toast, ICON, sev } = PS;
+const $ = id => document.getElementById(id);
+const S = { run: null };
+const SHEETS = [["summary", "Summary"], ["flags", "Flagged rows"], ["employees", "By employee"], ["rules", "Rules used"], ["validation", "Upload checks"]];
+
+function checks(el, items, on = true) {
+  el.innerHTML = items.map(([v, l]) => `<label class="check"><input type="checkbox" value="${esc(v)}" ${on ? "checked" : ""}>${l}</label>`).join("");
+  el.querySelectorAll("input").forEach(i => i.onchange = renderPreview);
+}
+const vals = el => [...el.querySelectorAll("input:checked")].map(i => i.value);
+
+async function loadRun(id) {
+  S.run = await api(`/api/runs/${id}`);
+  PS.setRun(S.run.id);
+  checks($("sevChecks"), ["critical", "high", "medium", "advisory"].map(k => [k, sev(k)]));
+  checks($("statusChecks"), ["open", "investigating", "fixed", "accepted"].map(k => [k, `<span class="status ${k}">${k}</span>`]));
+  const rules = [...new Map(S.run.flags.map(f => [f.rule_id, f.rule_name])).entries()].sort();
+  checks($("ruleChecks"), rules.map(([id, nm]) => [id, `<span class="mono faint">${esc(id)}</span> ${esc(nm)}`]));
+  checks($("sheetChecks"), SHEETS);
+  renderPreview();
+}
+
+function selected() {
+  const sv = vals($("sevChecks")), st = vals($("statusChecks")), rl = vals($("ruleChecks"));
+  return S.run.flags.filter(f => sv.includes(f.severity) && st.includes(f.status) && rl.includes(f.rule_id));
+}
+
+function renderPreview() {
+  const rows = selected().sort((a, b) => PS.SEV_RANK[b.severity] - PS.SEV_RANK[a.severity] || a.row_number - b.row_number);
+  const emps = new Set(rows.map(f => f.row_index)).size;
+  $("pvCount").textContent = `${emps} employees · ${rows.length} problems`;
+  $("dlBtn").innerHTML = `${ICON.excel}Download Excel`;
+  $("dlBtn").disabled = !vals($("sheetChecks")).length;
+  $("dlNote").textContent = `PaySentry_${S.run.file_name.replace(/\.[^.]+$/, "")}_run${S.run.id}_exceptions.xlsx`;
+  $("pv").innerHTML = `<thead><tr><th>Employee</th><th>Problem</th><th>In file</th><th>Should be</th><th>Severity</th><th>Status</th></tr></thead>
+    <tbody>${rows.slice(0, 200).map(f => `<tr><td class="emp"><b>${esc(f.employee_name || "")}</b><span>${esc(f.employee_id || "")} · row ${f.row_number}</span></td>
+      <td>${esc(f.rule_name)}<div class="small faint">${esc(f.message)}</div></td><td class="actual">${esc(f.actual)}</td><td class="expected">${esc(f.expected)}</td><td>${sev(f.severity)}</td>
+      <td><span class="status ${f.status}">${esc(f.status)}</span></td></tr>`).join("") ||
+      '<tr><td colspan="6" class="muted" style="text-align:center;padding:40px">No flags match these options.</td></tr>'}</tbody>`;
+}
+
+$("dlBtn").onclick = () => {
+  const p = new URLSearchParams({
+    severity: vals($("sevChecks")).join(","), status: vals($("statusChecks")).join(","),
+    rules: vals($("ruleChecks")).join(",") || "__none__", sheets: vals($("sheetChecks")).join(","),
+  });
+  PS.download(`/api/runs/${S.run.id}/export.xlsx?${p}`);
+  toast("Excel file downloaded.");
+};
+$("allRules").onclick = e => { e.preventDefault(); $("ruleChecks").querySelectorAll("input").forEach(i => i.checked = true); renderPreview(); };
+$("noRules").onclick = e => { e.preventDefault(); $("ruleChecks").querySelectorAll("input").forEach(i => i.checked = false); renderPreview(); };
+$("runSel").onchange = () => loadRun($("runSel").value);
+
+(async () => {
+  const runs = await api("/api/runs");
+  if (!runs.length) { $("ui").classList.add("hidden"); $("empty").classList.remove("hidden"); return; }
+  const cur = await PS.resolveRun();
+  const pick = runs.find(r => r.id === cur) ? cur : runs[0].id;
+  $("runSel").innerHTML = runs.map(r => `<option value="${r.id}" ${r.id === pick ? "selected" : ""}>#${r.id} · ${esc(r.file_name)} · ${r.flagged} flagged · ${esc(r.created_at)}</option>`).join("");
+  await loadRun(pick);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Upload · PaySentry</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='6' fill='%232563eb'/><path d='M12 4l6 2.5v4.5c0 3.9-2.6 7-6 8.5-3.4-1.5-6-4.6-6-8.5V6.5z' fill='none' stroke='white' stroke-width='2'/></svg>">
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script src="/static/js/common.js"></script>
+</head>
+<body>
+<main class="wrap">
+  <div class="page-head">
+    <div>
+      <h1>Upload payroll file</h1>
+      <p>CSV or Excel. Your columns can be named differently or in any order; PaySentry matches them for you.</p>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <div class="card-b">
+        <label class="drop" id="drop" for="fileInput">
+          <div class="ico" id="dropIco"></div>
+          <strong id="dropTitle">Drop your file here, or click to choose</strong>
+          <p id="dropSub">.csv or .xlsx · up to 15 MB</p>
+          <input type="file" id="fileInput" accept=".csv,.xlsx,.xlsm,.txt" hidden>
+        </label>
+        <div class="steps" id="steps">
+          <div class="on"><i>1</i>Upload</div>
+          <div><i>2</i>Match columns</div>
+          <div><i>3</i>Apply rules</div>
+          <div><i>4</i>Review</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <section id="result" class="card hidden" style="margin-top:18px"></section>
+
+  <details class="box" style="margin-top:18px">
+    <summary>Which columns does PaySentry read?</summary>
+    <div>
+      <p class="small muted" style="margin:0 0 10px"><a href="/samples/payroll_template.csv">Download an empty template</a> ·
+        Only <b>Employee ID</b> is required. If another column is missing, the rules that need it are skipped and the rest still run.</p>
+      <div class="table-wrap"><table class="t" id="schemaTable"></table></div>
+    </div>
+  </details>
+</main>
+
+<script>
+PS.shell("upload");
+const { esc, api, toast, ICON } = PS;
+const $ = id => document.getElementById(id);
+let SCHEMA = null;
+$("dropIco").innerHTML = ICON.upload;
+
+const drop = $("drop"), input = $("fileInput");
+["dragenter", "dragover"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", ev => { PS.rememberDrop(ev); const f = ev.dataTransfer.files[0]; if (f) send(f); });
+// Chrome / Edge: open the file through the file picker so "Check again" can read the corrected file later
+drop.addEventListener("click", async ev => {
+  if (!("showOpenFilePicker" in window)) return;   // other browsers: the normal file input
+  ev.preventDefault();
+  const picked = await PS.pickFile();
+  if (picked) send(picked.file);
+});
+input.addEventListener("change", () => { if (input.files[0]) send(input.files[0]); input.value = ""; });
+
+function setStep(k) { document.querySelectorAll("#steps div").forEach((d, i) => d.classList.toggle("on", i < k)); }
+function loading(name) {
+  $("dropTitle").textContent = `Checking ${name}…`;
+  $("dropSub").innerHTML = '<span class="spinner dark"></span>';
+}
+function resetDrop() {
+  $("dropTitle").textContent = "Drop your file here, or click to choose";
+  $("dropSub").textContent = ".csv or .xlsx · up to 15 MB";
+}
+
+async function send(file) {
+  loading(file.name);
+  const fd = new FormData();
+  fd.append("file", file);
+  try { show(await api("/api/upload", { method: "POST", body: fd }), file.name); }
+  catch (e) { toast(e.message, { error: true }); }
+  resetDrop();
+}
+
+
+function msgList(v) {
+  const items = [...v.errors.map(m => ["error", m]), ...v.warnings.map(m => ["warning", m]), ...v.info.map(m => ["info", m])];
+  if (!items.length) return "";
+  const lab = { error: "Error", warning: "Check", info: "Note" };
+  return `<ul class="msgs">${items.map(([k, m]) => `<li class="${k}"><span class="k">${lab[k]}</span><span>${esc(m)}</span></li>`).join("")}</ul>`;
+}
+
+function colChips(v) {
+  const label = f => (SCHEMA.fields.find(x => x.name === f) || {}).label || f;
+  return `<div class="colchips">
+    ${v.columns.map(c => `<span class="colchip ${c.how === "similar name" ? "fuzzy" : ""}" title="${c.how === "similar name" ? `Matched by a similar name: “${esc(c.header)}”` : `Column in file: ${esc(c.header)}`}">${esc(c.header)}${c.header.toLowerCase() !== c.label.toLowerCase() ? ` → ${esc(c.label)}` : ""}</span>`).join("")}
+    ${(v.missing_fields || []).map(f => `<span class="colchip miss" title="Not in this file">Missing: ${esc(label(f))}</span>`).join("")}
+    ${(v.unmatched_headers || []).map(h => `<span class="colchip extra" title="PaySentry does not use this column">Not used: ${esc(h)}</span>`).join("")}
+  </div>`;
+}
+
+// Column matching: pick which of your columns holds each missing field.
+function mapper(res) {
+  const v = res.validation;
+  const free = v.unmatched_headers || [];
+  const missing = v.missing_fields || [];
+  if (!missing.length || (res.ok && !free.length)) return "";
+  const fields = SCHEMA.fields.filter(f => missing.includes(f.name));
+  return `<div class="card" style="margin-top:18px;box-shadow:none">
+    <div class="card-h"><h3>Match your columns</h3><span class="small faint">${free.length ? "Saved for this file" : "No unused columns left to match"}</span></div>
+    <div class="card-b">
+      <p class="small muted" style="margin:0">If one of your columns holds this information under another name, pick it. Leave “Not in my file” and the rules that need it are skipped.</p>
+      <table class="maptable">${fields.map(f => `<tr><td><b>${esc(f.label)}</b>${f.key ? '<span class="req">REQUIRED</span>' : ""}</td>
+        <td><select class="input sm" data-map="${f.name}"><option value="">Not in my file</option>${free.map(h => `<option value="${esc(h)}">${esc(h)}</option>`).join("")}</select></td></tr>`).join("")}</table>
+      <div class="row" style="margin-top:14px"><button class="btn btn-primary" id="mapBtn">${ICON.check}Save and check again</button></div>
+    </div></div>`;
+}
+
+function wireMapper(res, name) {
+  const b = $("mapBtn");
+  if (!b) return;
+  b.onclick = async () => {
+    const mapping = {};
+    document.querySelectorAll("[data-map]").forEach(s => { if (s.value) mapping[s.dataset.map] = s.value; });
+    PS.busy(b, true, "Checking…");
+    try { show(await api(`/api/files/${res.file_id}/mapping`, { method: "POST", body: { mapping } }), name); }
+    catch (e) { toast(e.message, { error: true }); PS.busy(b, false); }
+  };
+}
+
+function show(res, name) {
+  const box = $("result");
+  box.classList.remove("hidden");
+  const v = res.validation;
+  if (!res.ok) {
+    setStep(2);
+    box.innerHTML = `<div class="card-b">
+      <div class="result-head"><div class="big bad">${ICON.x}</div>
+        <div style="flex:1"><h2>${esc(name)} needs one fix</h2>
+        <div class="muted">${esc(v.errors[0] || "The file could not be read.")}</div></div></div>
+      ${v.columns && v.columns.length ? `<div class="small muted" style="margin:18px 0 8px">Columns found</div>${colChips(v)}` : ""}
+      ${mapper(res)}
+      ${v.errors.length > 1 ? `<div style="margin-top:14px">${msgList({ errors: v.errors.slice(1), warnings: [], info: [] })}</div>` : ""}
+    </div>`;
+    wireMapper(res, name);
+    box.scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+  setStep(4);
+  PS.setRun(res.run_id);
+  const s = res.summary;
+  const skipped = (s.skipped_rules || []).length;
+  const nMsgs = v.warnings.length + v.info.length;
+  box.innerHTML = `<div class="card-b">
+    <div class="result-head"><div class="big ${skipped ? "warn" : "ok"}">${ICON.check}</div>
+      <div style="flex:1"><h2>${esc(name)} is checked</h2>
+      <div class="muted">${s.flagged ? `${s.flagged} of ${s.total} employees need review.` : `All ${s.total} employees passed.`}
+        ${skipped ? ` ${skipped} rule${skipped > 1 ? "s were" : " was"} skipped because a column is missing.` : ""}</div></div>
+      <a class="btn btn-primary" href="/report?run=${res.run_id}">Review flagged employees ${ICON.arrow}</a></div>
+    <div class="kpis">
+      <div><b class="num">${PS.n(s.total)}</b><span>employees</span></div>
+      <div><b class="num" style="color:var(--ok)">${PS.n(s.clean)}</b><span>clean</span></div>
+      <div><b class="num" style="color:var(--crit)">${PS.n(s.flagged)}</b><span>need review</span></div>
+      <div><b class="num">${s.active_rules}</b><span>rules applied</span></div>
+    </div>
+    <div class="small muted" style="margin:18px 0 8px">Columns matched (${v.columns.length})</div>
+    ${colChips(v)}
+    ${mapper(res)}
+    <div class="small muted" style="margin-top:16px">Corrected the file? Click <b>Check again</b> on the report. No need to upload it again.</div>
+    ${nMsgs ? `<details class="plain" style="margin-top:12px"><summary>Show ${nMsgs} file note${nMsgs > 1 ? "s" : ""}</summary><div style="margin-top:10px">${msgList(v)}</div></details>` : ""}
+  </div>`;
+  wireMapper(res, name);
+  box.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+(async () => {
+  SCHEMA = await api("/api/schema");
+
+  $("schemaTable").innerHTML = `<thead><tr><th>Column</th><th>Type</th><th>Needed?</th><th>Other names accepted</th></tr></thead>
+    <tbody>${SCHEMA.fields.map(f => `<tr><td><b>${esc(f.label)}</b></td><td>${f.type}</td>
+      <td>${f.key ? "<b>Required</b>" : "Optional"}</td><td class="small muted">${esc((f.aliases || []).join(", "))}</td></tr>`).join("")}</tbody>`;
+})();
+</script>
+</body>
+</html>

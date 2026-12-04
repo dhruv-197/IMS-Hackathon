@@ -1,0 +1,36 @@
+# One command:  docker compose up --build
+# Then open http://localhost:8000
+# The first start downloads the local AI model (about 2.5 GB) in the background.
+# PaySentry works straight away; AI help switches on when the model is ready.
+services:
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-phi4-mini}
+    volumes:
+      - paysentry-data:/data
+    depends_on:
+      - ollama
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama-models:/root/.ollama
+    restart: unless-stopped
+
+  ollama-pull:
+    image: ollama/ollama:latest
+    depends_on:
+      - ollama
+    environment:
+      OLLAMA_HOST: ollama:11434
+    entrypoint: ["/bin/sh", "-c", "sleep 5 && ollama pull ${OLLAMA_MODEL:-phi4-mini}"]
+    restart: "no"
+
+volumes:
+  paysentry-data:
+  ollama-models:
