@@ -58,6 +58,18 @@ python -m venv .venv
 
 Without Ollama, the AI features use deterministic offline fallbacks, so the demo never breaks.
 
+### Option C: Pen drive (any Windows PC, nothing to install)
+
+On a machine where PaySentry already runs with Option B and Ollama has `phi4-mini`:
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\build_portable.ps1
+```
+
+This makes a `PaySentry_PenDrive` folder (about 2.5 GB) next to the project, with portable Python, the
+packages, Ollama and the model. Copy it to a pen drive, then on any Windows PC double-click
+**START PaySentry.bat** and the browser opens http://localhost:8765. Add `-NoAI` for a 100 MB version without the model.
+
 ### Tests
 
 ```bash

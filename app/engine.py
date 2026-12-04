@@ -353,9 +353,10 @@ def evaluate_rule(rule: dict, rows: list[dict], field_names: set[str]) -> list[d
                 exp = f"{EXPECTED_SYMBOL[op]} {fmt(target)}"
                 if op == "!=":
                     exp = fmt(target) + (f" (±{fmt(tol)})" if tol else "")
-                if not plain and not isinstance(target, str):
+                if not plain and not isinstance(target, str) and re.search(r"[-+*/]", str(c["value"])):
                     # show the sum with this row's numbers, e.g. "-8,400 = 20,000 + 5,000 - 2,400 - 1,000 - 30,000"
-                    exp = f"{fmt(target)} = {_with_values(c['value'], row, field_names)}"
+                    calc = _with_values(c["value"], row, field_names)
+                    exp = f"{fmt(target)} = {calc}" if op in ("=", "!=") else f"{exp} (= {calc})"
                 flags.append(_flag(rule, row, field, actual, exp))
     elif t == "range":
         field = c["field"]
